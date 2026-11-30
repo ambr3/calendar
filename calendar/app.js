@@ -1,5 +1,9 @@
 /* Seclusa Calendar - single-file app (classic script for file:// support) */
 (() => {
+  'use strict';
+
+  const hasOwn = (obj, key) => obj != null && Object.prototype.hasOwnProperty.call(obj, key);
+
   function dateKey(year, month, day) {
     return `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
   }
@@ -7,6 +11,12 @@
   function parseDateKey(key) {
     const [y, m, d] = key.split('-').map(Number);
     return new Date(y, m - 1, d);
+  }
+
+  function isValidDateKey(key) {
+    if (typeof key !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(key)) return false;
+    const d = parseDateKey(key);
+    return !Number.isNaN(d.getTime()) && dateKey(d.getFullYear(), d.getMonth(), d.getDate()) === key;
   }
 
   function safeId() {
@@ -19,11 +29,13 @@
   function safeSet(key, value) {
     try {
       localStorage.setItem(key, value);
+      return true;
     } catch {
       if (!storageWarned) {
         storageWarned = true;
         alert('Could not save your data (storage is full or unavailable). Changes may be lost — export a backup.');
       }
+      return false;
     }
   }
 
@@ -311,7 +323,7 @@
   };
 
   function getLangData(lang) {
-    return LANGS[lang] || LANGS.en;
+    return hasOwn(LANGS, lang) ? LANGS[lang] : LANGS.en;
   }
 
   const STORAGE_KEY = 'privacy_calendar_events';
@@ -352,13 +364,13 @@
   function sanitizeEvent(ev) {
     if (!ev || typeof ev !== 'object') return null;
     const timeRe = /^([01]\d|2[0-3]):[0-5]\d$/;
-    const dateRe = /^\d{4}-\d{2}-\d{2}$/;
     const e = {};
-    e.id = (typeof ev.id === 'string' && ev.id ? ev.id : safeId()).replace(/[\r\n]/g, '').slice(0, 200);
-    e.title = String(ev.title || '').slice(0, 300);
+    const rawId = typeof ev.id === 'string' ? ev.id.replace(/[\r\n]/g, '').slice(0, 200) : '';
+    e.id = rawId || safeId();
+    e.title = String(ev.title || '').replace(/[\r\n]+/g, ' ').slice(0, 300);
     e.time = timeRe.test(ev.time || '') ? ev.time : null;
     e.endTime = timeRe.test(ev.endTime || '') ? ev.endTime : null;
-    e.endDate = dateRe.test(ev.endDate || '') ? ev.endDate : null;
+    e.endDate = isValidDateKey(ev.endDate) ? ev.endDate : null;
     /* Same-day end before start is invalid; overnight spans use endDate. */
     if (e.time && e.endTime && !e.endDate && timeToMinutes(e.endTime) <= timeToMinutes(e.time)) {
       e.endTime = null;
@@ -371,7 +383,7 @@
       if (REMINDER_MINUTES.indexOf(rem) !== -1) reminder = rem;
     }
     e.reminder = reminder;
-    e.desc = String(ev.desc || '').slice(0, 2000);
+    e.desc = String(ev.desc || '').replace(/\r\n?/g, '\n').slice(0, 2000);
     e.color = /^#[0-9a-fA-F]{6}$/.test(ev.color || '') ? ev.color : '#6cb5e6';
     if (ev.recurrence && typeof ev.recurrence === 'object') {
       const freq = ev.recurrence.frequency;
@@ -379,14 +391,13 @@
         e.recurrence = {
           frequency: freq,
           interval: Math.min(99, Math.max(1, parseInt(ev.recurrence.interval, 10) || 1)),
-          endDate: dateRe.test(ev.recurrence.endDate || '') ? ev.recurrence.endDate : null,
+          endDate: isValidDateKey(ev.recurrence.endDate) ? ev.recurrence.endDate : null,
         };
       }
     }
-    if (ev.holiday) e.holiday = true;
-    if (ev.important) e.important = true;
+    /* Never trust holiday/important/country from persisted or imported events;
+       built-in public dates are synthesized at read time in getEventsForKey. */
     if (ev.birthday) e.birthday = true;
-    if (ev.country) e.country = String(ev.country).slice(0, 100);
     return e;
   }
 
@@ -398,12 +409,12 @@
     const raw = safeGet(STORAGE_KEY);
     try {
       state.events = raw ? JSON.parse(raw) : {};
-      if (!state.events || typeof state.events !== 'object') {
+      if (!state.events || typeof state.events !== 'object' || Array.isArray(state.events)) {
         state.events = {};
         return;
       }
       for (const key of Object.keys(state.events)) {
-        if (!/^\d{4}-\d{2}-\d{2}$/.test(key) || !Array.isArray(state.events[key])) {
+        if (!isValidDateKey(key) || !Array.isArray(state.events[key])) {
           delete state.events[key];
           continue;
         }
@@ -412,7 +423,9 @@
       }
     } catch {
       // Keep the unreadable copy so the next save does not silently overwrite it.
-      if (raw) safeSet(STORAGE_KEY + '_unreadable', raw);
+      if (raw) {
+        try { localStorage.setItem(STORAGE_KEY + '_unreadable', raw); } catch { /* ignore */ }
+      }
       state.events = {};
     }
   }
@@ -421,9 +434,9 @@
     const json = JSON.stringify(state.events);
     if (json.length > STORAGE_MAX_BYTES) {
       alert('Calendar is too large to save (over 4 MB), so this change was not saved. Export a backup and remove some events.');
-      return;
+      return false;
     }
-    safeSet(STORAGE_KEY, json);
+    return safeSet(STORAGE_KEY, json);
   }
 
   function loadHolidayPreference(state, COUNTRY_META, IMPORTANT_DATES_META) {
@@ -431,13 +444,11 @@
     if (!saved) return;
     try {
       const parsed = JSON.parse(saved);
-      if (Array.isArray(parsed.countries)) {
-        const valid = parsed.countries.filter((c) => COUNTRY_META[c]);
-        if (valid.length) state.selectedCountries = valid;
+      if (parsed && Array.isArray(parsed.countries)) {
+        state.selectedCountries = parsed.countries.filter((c) => hasOwn(COUNTRY_META, c));
       }
-      if (Array.isArray(parsed.important)) {
-        const valid = parsed.important.filter((id) => IMPORTANT_DATES_META[id]);
-        if (valid.length) state.enabledImportantDates = valid;
+      if (parsed && Array.isArray(parsed.important)) {
+        state.enabledImportantDates = parsed.important.filter((id) => hasOwn(IMPORTANT_DATES_META, id));
       }
     } catch {
       /* keep defaults */
@@ -458,7 +469,7 @@
     try {
       const s = JSON.parse(safeGet(SETTINGS_KEY) || '{}');
       state.weekStart = 1;
-      if (s.lang && LANGS[s.lang]) state.lang = s.lang;
+      if (s && s.lang && hasOwn(LANGS, s.lang)) state.lang = s.lang;
     } catch {
       /* keep defaults */
     }
@@ -806,7 +817,7 @@
         '01-01': '元日 (New Year)',
         '02-11': '建国記念の日',
         '02-23': '天皇誕生日',
-        '05-03': '宪法纪念日',
+        '05-03': '憲法記念日',
         '05-04': 'みどりの日',
         '05-05': 'こどもの日',
         '08-11': '山の日',
@@ -835,7 +846,7 @@
         const gf = getGoodFriday(year);
         h[dateKey(gf.getFullYear(), gf.getMonth(), gf.getDate())] = 'Good Friday';
         const easter = getEaster(year);
-        easter.setDate(easter.getDate() + 1);
+        easter.setDate(easter.getDate() - 1);
         h[dateKey(easter.getFullYear(), easter.getMonth(), easter.getDate())] = 'Easter Saturday';
         const em = getEasterMonday(year);
         h[dateKey(em.getFullYear(), em.getMonth(), em.getDate())] = 'Easter Monday';
@@ -856,13 +867,9 @@
         h[dateKey(gf.getFullYear(), gf.getMonth(), gf.getDate())] = 'Good Friday';
         const em = getEasterMonday(year);
         h[dateKey(em.getFullYear(), em.getMonth(), em.getDate())] = 'Easter Monday';
-        h[
-          dateKey(
-            year,
-            4,
-            lastWeekdayOfMonth(year, 4, 1) < 25 ? lastWeekdayOfMonth(year, 4, 1) : nthWeekdayOfMonth(year, 4, 1, 3),
-          )
-        ] = 'Victoria Day';
+        const vd = new Date(year, 4, 24);
+        while (vd.getDay() !== 1) vd.setDate(vd.getDate() - 1);
+        h[dateKey(vd.getFullYear(), vd.getMonth(), vd.getDate())] = 'Victoria Day';
         h[dateKey(year, 9, nthWeekdayOfMonth(year, 9, 1, 2))] = 'Thanksgiving';
         return h;
       },
@@ -1170,7 +1177,7 @@
         asc.setDate(asc.getDate() + 39);
         h[dateKey(asc.getFullYear(), asc.getMonth(), asc.getDate())] = 'Kristi Himmelsfärdsdag';
         const whit = new Date(easter);
-        whit.setDate(whit.getDate() + 50);
+        whit.setDate(whit.getDate() + 49);
         h[dateKey(whit.getFullYear(), whit.getMonth(), whit.getDate())] = 'Pingstdagen';
         return h;
       },
@@ -1195,7 +1202,7 @@
         asc.setDate(asc.getDate() + 39);
         h[dateKey(asc.getFullYear(), asc.getMonth(), asc.getDate())] = 'Kristi Himmelfartsdag';
         const whit = new Date(easter);
-        whit.setDate(whit.getDate() + 50);
+        whit.setDate(whit.getDate() + 49);
         h[dateKey(whit.getFullYear(), whit.getMonth(), whit.getDate())] = 'Første pinsedag';
         return h;
       },
@@ -1203,7 +1210,7 @@
     dk: {
       fixed: {
         '01-01': 'Nytårsdag',
-        '06-01': 'Grundlovsdag',
+        '06-05': 'Grundlovsdag',
         '12-25': 'Første juledag',
         '12-26': 'Anden juledag',
       },
@@ -1219,7 +1226,7 @@
         asc.setDate(asc.getDate() + 39);
         h[dateKey(asc.getFullYear(), asc.getMonth(), asc.getDate())] = 'Kristi Himmelfartsdag';
         const whit = new Date(easter);
-        whit.setDate(whit.getDate() + 50);
+        whit.setDate(whit.getDate() + 49);
         h[dateKey(whit.getFullYear(), whit.getMonth(), whit.getDate())] = 'Første pinsedag';
         return h;
       },
@@ -1245,7 +1252,7 @@
         asc.setDate(asc.getDate() + 39);
         h[dateKey(asc.getFullYear(), asc.getMonth(), asc.getDate())] = 'Helatorstai';
         const whit = new Date(easter);
-        whit.setDate(whit.getDate() + 50);
+        whit.setDate(whit.getDate() + 49);
         h[dateKey(whit.getFullYear(), whit.getMonth(), whit.getDate())] = 'Helluntaipäivä';
         const ms = new Date(year, 5, 20);
         while (ms.getDay() !== 6) ms.setDate(ms.getDate() + 1);
@@ -1390,7 +1397,7 @@
         const gf = getGoodFriday(year);
         h[dateKey(gf.getFullYear(), gf.getMonth(), gf.getDate())] = 'Good Friday';
         const easter = getEaster(year);
-        easter.setDate(easter.getDate() - 2);
+        easter.setDate(easter.getDate() - 3);
         h[dateKey(easter.getFullYear(), easter.getMonth(), easter.getDate())] = 'Maundy Thursday';
         h[dateKey(year, 7, lastWeekdayOfMonth(year, 7, 1))] = 'National Heroes Day';
         return h;
@@ -1645,13 +1652,15 @@
         for (const [mmdd, name] of Object.entries(data.fixed || {})) {
           allCountryHolidays[code][`${y}-${mmdd}`] = name;
         }
-        if (data.computed) {
-          Object.assign(allCountryHolidays[code], data.computed(y));
-        }
-        const dst = data.dst || DST_RULES[code];
-        if (dst) {
-          Object.assign(allCountryHolidays[code], buildClockChanges(y, dst));
-        }
+        const mergeEntries = (entries) => {
+          for (const [k, name] of Object.entries(entries)) {
+            const existing = allCountryHolidays[code][k];
+            allCountryHolidays[code][k] = existing && existing !== name ? `${existing} \u00B7 ${name}` : name;
+          }
+        };
+        if (data.computed) mergeEntries(data.computed(y));
+        const dst = DST_RULES[code];
+        if (dst) mergeEntries(buildClockChanges(y, dst));
       }
     }
     return allCountryHolidays;
@@ -1746,18 +1755,42 @@
     }
   }
 
-  function getRecurringEventsForKey(state, key) {
+  function buildEventIndex(state) {
+    const recurring = [];
+    const spanning = [];
+    for (const [dateStr, dayEvents] of Object.entries(state.events || {})) {
+      if (!Array.isArray(dayEvents)) continue;
+      let startDate = null;
+      for (const ev of dayEvents) {
+        if (!ev) continue;
+        if (ev.recurrence && ev.recurrence.frequency !== 'none') {
+          if (!startDate) startDate = parseDateKey(dateStr);
+          recurring.push({ dateStr, startDate, ev });
+        }
+        if (ev.endDate && ev.endDate > dateStr) {
+          if (!startDate) startDate = parseDateKey(dateStr);
+          spanning.push({
+            dateStr,
+            startDate,
+            endDate: parseDateKey(ev.endDate),
+            spanDays: dayOffset(dateStr, ev.endDate),
+            ev,
+          });
+        }
+      }
+    }
+    return { recurring, spanning };
+  }
+
+  function getRecurringEventsForKey(state, key, index) {
     const targetDate = parseDateKey(key);
     const results = [];
-    for (const [dateStr, dayEvents] of Object.entries(state.events)) {
-      if (dateStr === key) continue;
-      for (const ev of dayEvents) {
-        if (ev.recurrence && ev.recurrence.frequency !== 'none') {
-          const startDate = parseDateKey(dateStr);
-          if (isRecurringOnDate(startDate, targetDate, ev.recurrence)) {
-            results.push({ ...ev, originalDate: dateStr });
-          }
-        }
+    const list = index ? index.recurring : buildEventIndex(state).recurring;
+    for (let i = 0; i < list.length; i++) {
+      const item = list[i];
+      if (item.dateStr === key) continue;
+      if (isRecurringOnDate(item.startDate, targetDate, item.ev.recurrence)) {
+        results.push({ ...item.ev, originalDate: item.dateStr });
       }
     }
     return results;
@@ -1782,26 +1815,38 @@
     return holidays;
   }
 
-  function getSpanningEventsForKey(state, key) {
+  function getSpanningEventsForKey(state, key, index) {
     const target = parseDateKey(key);
     const results = [];
-    for (const [dateStr, dayEvents] of Object.entries(state.events)) {
-      if (dateStr === key) continue;
-      for (const ev of dayEvents) {
-        if (ev.endDate && !ev.recurrence) {
-          const start = parseDateKey(dateStr);
-          const end = parseDateKey(ev.endDate);
-          if (target >= start && target <= end) results.push({ ...ev, originalDate: dateStr });
+    const list = index ? index.spanning : buildEventIndex(state).spanning;
+    for (let i = 0; i < list.length; i++) {
+      const item = list[i];
+      const ev = item.ev;
+      if (!ev.recurrence || ev.recurrence.frequency === 'none') {
+        if (item.dateStr !== key && target >= item.startDate && target <= item.endDate) {
+          results.push({ ...ev, originalDate: item.dateStr });
+        }
+      } else {
+        const maxSpan = Math.min(item.spanDays, 366);
+        for (let offset = 1; offset <= maxSpan; offset++) {
+          const candKey = addDaysKey(key, -offset);
+          if (
+            candKey === item.dateStr ||
+            isRecurringOnDate(item.startDate, parseDateKey(candKey), ev.recurrence)
+          ) {
+            results.push({ ...ev, originalDate: item.dateStr });
+            break;
+          }
         }
       }
     }
     return results;
   }
 
-  function getEventsForKey(state, key) {
+  function getEventsForKey(state, key, index) {
     const userEvs = state.events[key] || [];
-    const recurringEvs = getRecurringEventsForKey(state, key);
-    const spanningEvs = getSpanningEventsForKey(state, key);
+    const recurringEvs = getRecurringEventsForKey(state, key, index);
+    const spanningEvs = getSpanningEventsForKey(state, key, index);
     const allUserEvs = [...recurringEvs, ...spanningEvs, ...userEvs];
 
     const holidays = getHolidaysForKey(state, key);
@@ -1824,6 +1869,9 @@
     name = String(name || '').replace(/[\r\n]/g, '').slice(0, 30);
     state.appName = name;
     safeSet(APP_NAME_KEY, name);
+    if (typeof document !== 'undefined') {
+      document.title = name || 'Seclusa Calendar';
+    }
   }
 
   function loadAppName(state) {
@@ -1890,16 +1938,20 @@
   }
 
   function initReminders(state) {
+    syncReminderBtn();
     if (notificationPermission() === 'unsupported') return;
     const btn = document.getElementById('reminder-permission-btn');
     if (btn) {
       btn.addEventListener('click', () => {
-        Notification.requestPermission()
-          .then(syncReminderBtn)
-          .catch(() => {});
+        try {
+          Promise.resolve(Notification.requestPermission(syncReminderBtn))
+            .then(syncReminderBtn)
+            .catch(() => {});
+        } catch {
+          syncReminderBtn();
+        }
       });
     }
-    syncReminderBtn();
     checkReminders(state);
     let reminderTimer = null;
     const stopReminderTimer = () => {
@@ -1917,10 +1969,6 @@
       checkReminders(state);
       startReminderTimer();
     });
-  }
-
-  function formatNotificationTime(t) {
-    return formatTime(t);
   }
 
   function loadNotified(state) {
@@ -1970,11 +2018,13 @@
       const when =
         ev.reminder === 0
           ? 'now'
-          : ev.reminder >= 60
-            ? `${Math.round(ev.reminder / 60)} hour(s) before`
-            : `${ev.reminder} minutes before`;
+          : ev.reminder === 1440
+            ? '1 day before'
+            : ev.reminder >= 60
+              ? `${Math.round(ev.reminder / 60)} hour(s) before`
+              : `${ev.reminder} minutes before`;
       try {
-        new Notification(ev.title, { body: `${formatNotificationTime(ev.time)} \u00B7 ${when}`, tag: nid });
+        new Notification(ev.title, { body: `${formatTime(ev.time)} \u00B7 ${when}`, tag: nid });
       } catch {
         /* notifications may fail on some platforms */
       }
@@ -1992,8 +2042,11 @@
         for (let i = 0; i < occurrences.length; i++) tryNotify(occurrences[i], ev);
       }
     }
-    /* Multi-day timed events: remind on each day they span, at the event time. */
-    for (const ev of getSpanningEventsForKey(state, nowKey)) tryNotify(nowKey, ev);
+    /* Multi-day timed events: remind on each day they span (today + tomorrow for 1-day reminders). */
+    const idx = buildEventIndex(state);
+    for (const spanKey of [nowKey, addDaysKey(nowKey, 1)]) {
+      for (const ev of getSpanningEventsForKey(state, spanKey, idx)) tryNotify(spanKey, ev);
+    }
     if (dirty) saveNotified(state);
   }
 
@@ -2153,8 +2206,15 @@
     return `${icsDateStr(d)}T${String(d.getHours()).padStart(2, '0')}${String(d.getMinutes()).padStart(2, '0')}00`;
   }
 
+  function icsUtcDateTimeStr(d) {
+    return (
+      `${d.getUTCFullYear()}${String(d.getUTCMonth() + 1).padStart(2, '0')}${String(d.getUTCDate()).padStart(2, '0')}` +
+      `T${String(d.getUTCHours()).padStart(2, '0')}${String(d.getUTCMinutes()).padStart(2, '0')}${String(d.getUTCSeconds()).padStart(2, '0')}Z`
+    );
+  }
+
   function icsEscape(s) {
-    return s.replace(/[\\;,]/g, (m) => '\\' + m).replace(/\r?\n/g, '\\n');
+    return String(s).replace(/[\\;,]/g, (m) => '\\' + m).replace(/\r\n|\r|\n/g, '\\n');
   }
 
   function icsUnescape(s) {
@@ -2194,7 +2254,7 @@
         lines.push(
           'BEGIN:VEVENT',
           `UID:${icsEscape(ev.id)}@seclusacalendar`,
-          `DTSTAMP:${icsDateTimeStr(new Date())}`,
+          `DTSTAMP:${icsUtcDateTimeStr(new Date())}`,
           `SUMMARY:${icsEscape(ev.title)}`,
         );
         if (ev.time) {
@@ -2220,12 +2280,9 @@
           }
           lines.push(`DTSTART:${icsDateTimeStr(start)}`, `DTEND:${icsDateTimeStr(end)}`);
         } else {
-          let endKey = ev.endDate || key;
-          if (ev.endDate) {
-            const e = parseDateKey(ev.endDate);
-            e.setDate(e.getDate() + 1);
-            endKey = dateKey(e.getFullYear(), e.getMonth(), e.getDate());
-          }
+          /* RFC 5545 DATE DTEND is exclusive: always +1 day past the inclusive last day. */
+          const lastDay = ev.endDate && ev.endDate >= key ? ev.endDate : key;
+          const endKey = addDaysKey(lastDay, 1);
           lines.push(`DTSTART;VALUE=DATE:${key.replace(/-/g, '')}`, `DTEND;VALUE=DATE:${endKey.replace(/-/g, '')}`);
         }
         if (ev.desc) lines.push(`DESCRIPTION:${icsEscape(ev.desc)}`);
@@ -2233,7 +2290,11 @@
           const f = { daily: 'DAILY', weekly: 'WEEKLY', monthly: 'MONTHLY', yearly: 'YEARLY' }[ev.recurrence.frequency];
           let rrule = `FREQ=${f}`;
           if (ev.recurrence.interval > 1) rrule += `;INTERVAL=${ev.recurrence.interval}`;
-          if (ev.recurrence.endDate) rrule += `;UNTIL=${ev.recurrence.endDate.replace(/-/g, '')}T000000Z`;
+          if (ev.recurrence.endDate) {
+            rrule += ev.time
+              ? `;UNTIL=${ev.recurrence.endDate.replace(/-/g, '')}T235959`
+              : `;UNTIL=${ev.recurrence.endDate.replace(/-/g, '')}`;
+          }
           lines.push(`RRULE:${rrule}`);
         }
         lines.push('END:VEVENT');
@@ -2280,33 +2341,35 @@
 
   async function shareJson(state, encrypted) {
     const prepared = await prepareJsonPayload(state, encrypted);
-    if (!prepared) return;
+    if (!prepared) return false;
     const file = new File([prepared.text], prepared.name, { type: prepared.type });
     const result = typeof shareFile === 'function' ? await shareFile(file) : 'unavailable';
     if (result === 'shared') {
       markBackupDone();
       showBackupToast(prepared.encrypted ? 'Encrypted backup shared.' : 'Backup shared.');
-      return;
+      return true;
     }
-    if (result === 'abort') return;
+    if (result === 'abort') return false;
     showBackupToast('Sharing isn’t available here. Use Save / Download instead.');
+    return false;
   }
 
   async function exportJson(state, encrypted) {
     const prepared = await prepareJsonPayload(state, !!encrypted);
-    if (!prepared) return;
+    if (!prepared) return false;
     const blob = new Blob([prepared.text], { type: 'application/json' });
     const how = await saveExportBlob(blob, prepared.name, [{
       description: 'Seclusa backup',
       accept: { 'application/json': ['.json'] },
     }]);
-    if (how === null) return;
+    if (how === null) return false;
     markBackupDone();
     if (how === 'picker') {
       showBackupToast(prepared.encrypted ? 'Encrypted backup saved.' : 'Backup saved.');
     } else {
       showBackupToast(prepared.encrypted ? 'Encrypted backup downloaded.' : 'Backup downloaded.');
     }
+    return true;
   }
 
   async function shareIcs(state) {
@@ -2317,10 +2380,11 @@
     if (result === 'shared') {
       markBackupDone();
       showBackupToast('iCalendar shared.');
-      return;
+      return true;
     }
-    if (result === 'abort') return;
+    if (result === 'abort') return false;
     showBackupToast('Sharing isn’t available here. Use Save / Download instead.');
+    return false;
   }
 
   async function exportIcs(state) {
@@ -2331,9 +2395,10 @@
       description: 'iCalendar',
       accept: { 'text/calendar': ['.ics'] },
     }]);
-    if (how === null) return;
+    if (how === null) return false;
     markBackupDone();
     showBackupToast(how === 'picker' ? 'iCalendar saved.' : 'iCalendar downloaded.');
+    return true;
   }
 
   function importIcs(state, onDone, text, opts) {
@@ -2343,24 +2408,37 @@
     }
     const merge = !!(opts && opts.merge);
     const unfolded = [];
-    for (const l of text.split(/\r?\n/)) {
-      if (/^[ \t]/.test(l) && unfolded.length) unfolded[unfolded.length - 1] += l.trim();
-      else unfolded.push(l.trim());
+    for (const rawLine of text.split(/\r\n|\r|\n/)) {
+      if (/^[ \t]/.test(rawLine) && unfolded.length) unfolded[unfolded.length - 1] += rawLine.slice(1);
+      else unfolded.push(rawLine.trim());
     }
     const items = [];
     let cur = null;
+    let nestedDepth = 0;
     for (const line of unfolded) {
       if (!line) continue;
-      if (line === 'BEGIN:VEVENT') {
+      const upper = line.toUpperCase();
+      if (upper === 'BEGIN:VEVENT') {
         cur = {};
+        nestedDepth = 0;
         continue;
       }
-      if (line === 'END:VEVENT') {
+      if (upper === 'END:VEVENT') {
         if (cur) items.push(cur);
         cur = null;
+        nestedDepth = 0;
         continue;
       }
       if (!cur) continue;
+      if (upper.startsWith('BEGIN:')) {
+        nestedDepth++;
+        continue;
+      }
+      if (upper.startsWith('END:')) {
+        if (nestedDepth > 0) nestedDepth--;
+        continue;
+      }
+      if (nestedDepth > 0) continue;
       const ci = line.indexOf(':');
       if (ci < 0) continue;
       const name = line.slice(0, ci).toUpperCase();
@@ -2386,13 +2464,15 @@
     for (const v of items) {
       if (count >= MAX_STORED_EVENTS) break;
       const startProp = Object.keys(v).find((k) => k === 'DTSTART' || k.startsWith('DTSTART;'));
-      const dtstart = startProp ? v[startProp] : '';
+      const dtstart = startProp ? v[startProp].trim() : '';
       if (!dtstart || !v.SUMMARY) continue;
-      const isAllDay = startProp.toUpperCase().includes('VALUE=DATE') && !dtstart.includes('T');
+      const isAllDay =
+        (startProp.toUpperCase().includes('VALUE=DATE') && !dtstart.includes('T')) ||
+        /^\d{8}$/.test(dtstart);
       let key,
         time = '';
       if (isAllDay) {
-        const mm = dtstart.match(/(\d{4})(\d{2})(\d{2})/);
+        const mm = dtstart.match(/^(\d{4})(\d{2})(\d{2})/);
         if (!mm) continue;
         key = `${mm[1]}-${mm[2]}-${mm[3]}`;
       } else {
@@ -2401,19 +2481,21 @@
         key = parsed.key;
         time = parsed.time;
       }
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(key)) continue;
+      if (!isValidDateKey(key)) continue;
 
       let endTime = '';
       let endDate = null;
       const endProp = Object.keys(v).find((k) => k === 'DTEND' || k.startsWith('DTEND;'));
       if (endProp && v[endProp]) {
-        const dend = v[endProp];
+        const dend = v[endProp].trim();
         if (isAllDay) {
-          const em = dend.match(/(\d{4})(\d{2})(\d{2})/);
+          const em = dend.match(/^(\d{4})(\d{2})(\d{2})/);
           if (em) {
-            const e = new Date(+em[1], +em[2] - 1, +em[3]);
-            e.setDate(e.getDate() - 1);
-            endDate = dateKey(e.getFullYear(), e.getMonth(), e.getDate());
+            const exclusiveEnd = `${em[1]}-${em[2]}-${em[3]}`;
+            if (isValidDateKey(exclusiveEnd)) {
+              const inclusiveEnd = addDaysKey(exclusiveEnd, -1);
+              if (inclusiveEnd > key) endDate = inclusiveEnd;
+            }
           }
         } else {
           const endParsed = parseIcsDateTime(dend);
@@ -2430,7 +2512,7 @@
         const freq = (v.RRULE.match(/FREQ=([A-Z]+)/) || [])[1];
         const interval = parseInt((v.RRULE.match(/INTERVAL=(\d+)/) || [])[1], 10) || 1;
         const until = v.RRULE.match(/UNTIL=(\d{4})(\d{2})(\d{2})/) || [];
-        if (fmap[freq]) {
+        if (hasOwn(fmap, freq)) {
           recurrence = {
             frequency: fmap[freq],
             interval,
@@ -2439,8 +2521,9 @@
         }
       }
 
+      const rawUid = v.UID ? icsUnescape(v.UID).replace(/@seclusacalendar$/i, '') : safeId();
       const ev = sanitizeEvent({
-        id: (v.UID || safeId()).split('@')[0],
+        id: rawUid,
         title: icsUnescape(v.SUMMARY || ''),
         time,
         endTime,
@@ -2451,13 +2534,15 @@
       });
       if (!ev) continue;
       if (!state.events[key]) state.events[key] = [];
-      if (!state.events[key].find((e) => e.id === ev.id)) state.events[key].push(ev);
-      count++;
+      if (!state.events[key].find((e) => e.id === ev.id)) {
+        state.events[key].push(ev);
+        count++;
+      }
     }
 
     if (count === 0) {
-      state.events = previousEvents;
-      alert('No events found in this .ics file');
+      state.events = merge ? snapshot : previousEvents;
+      alert('No new events found in this .ics file');
       return;
     }
     if (eventCount(state.events) > MAX_STORED_EVENTS) {
@@ -2465,7 +2550,10 @@
       alert('Too many events after merge (max 10000)');
       return;
     }
-    saveEvents(state);
+    if (!saveEvents(state)) {
+      state.events = merge ? snapshot : previousEvents;
+      return;
+    }
     onDone();
     alert(`Imported ${count} event(s)`);
   }
@@ -2512,9 +2600,13 @@
     if (merge && mergedEventCount(state.events, data.events) > MAX_STORED_EVENTS) {
       throw new Error('Too many events after merge (max 10000)');
     }
+    const prevEvents = {};
+    for (const [k, arr] of Object.entries(state.events || {})) {
+      prevEvents[k] = Array.isArray(arr) ? arr.slice() : [];
+    }
     if (merge) {
       for (const [key, evs] of Object.entries(data.events)) {
-        if (!/^\d{4}-\d{2}-\d{2}$/.test(key) || !Array.isArray(evs)) continue;
+        if (!isValidDateKey(key) || !Array.isArray(evs)) continue;
         if (!state.events[key]) state.events[key] = [];
         for (const raw of evs) {
           const ev = sanitizeEvent(raw);
@@ -2526,10 +2618,16 @@
       /* Replace wipes events, countdowns and settings, then applies the file. */
       state.events = {};
       for (const [key, evs] of Object.entries(data.events)) {
-        if (!/^\d{4}-\d{2}-\d{2}$/.test(key) || !Array.isArray(evs)) continue;
+        if (!isValidDateKey(key) || !Array.isArray(evs)) continue;
         state.events[key] = evs.map(sanitizeEvent).filter(Boolean);
         if (!state.events[key].length) delete state.events[key];
       }
+    }
+    if (!saveEvents(state)) {
+      state.events = prevEvents;
+      throw new Error('Could not save imported events');
+    }
+    if (!merge) {
       state.countdowns = [];
       state.selectedCountries = DEFAULT_COUNTRIES.slice();
       state.enabledImportantDates = DEFAULT_IMPORTANT_DATES.slice();
@@ -2537,29 +2635,34 @@
       state.lang = 'en';
       applyAppName(state, '');
       applyImportedTheme('dark');
+      if (data.settings && Array.isArray(data.settings.countries)) {
+        state.selectedCountries = data.settings.countries.filter((c) => hasOwn(COUNTRY_META, c));
+      }
+      if (data.settings && Array.isArray(data.settings.important)) {
+        state.enabledImportantDates = data.settings.important.filter((id) => hasOwn(IMPORTANT_DATES_META, id));
+      }
+      if (data.settings && typeof data.settings === 'object') {
+        state.weekStart = 1;
+        if (data.settings.lang && hasOwn(LANGS, data.settings.lang)) state.lang = data.settings.lang;
+        if (typeof data.settings.theme === 'string') applyImportedTheme(data.settings.theme);
+        if (typeof data.settings.appName === 'string') applyAppName(state, data.settings.appName);
+      }
+      saveSettings(state);
+      saveHolidayPreference(state);
     }
-    if (data.settings && Array.isArray(data.settings.countries)) {
-      state.selectedCountries = data.settings.countries.filter((c) => COUNTRY_META[c]);
-    }
-    if (data.settings && Array.isArray(data.settings.important)) {
-      state.enabledImportantDates = data.settings.important.filter((id) => IMPORTANT_DATES_META[id]);
-    }
-    if (data.settings) {
-      state.weekStart = 1;
-      if (data.settings.lang && LANGS[data.settings.lang]) state.lang = data.settings.lang;
-      if (typeof data.settings.theme === 'string') applyImportedTheme(data.settings.theme);
-      if (typeof data.settings.appName === 'string') applyAppName(state, data.settings.appName);
-    }
-    if (!merge || data.settings) saveSettings(state);
     if (Array.isArray(data.countdowns)) {
       const imported = data.countdowns
-        .filter((x) => x && typeof x === 'object' && /^\d{4}-\d{2}-\d{2}$/.test(String(x.date || '')))
-        .map((x) => ({
-          id: String(x.id || safeId()).replace(/[\r\n]/g, '').slice(0, 100),
-          name: String(x.name || '').replace(/[\r\n]/g, '').slice(0, 40),
-          date: x.date,
-          yearly: x.yearly !== false,
-        }));
+        .slice(0, 500)
+        .filter((x) => x && typeof x === 'object' && isValidDateKey(String(x.date || '')))
+        .map((x) => {
+          const cleanId = String(x.id || '').replace(/[\r\n]/g, '').slice(0, 100);
+          return {
+            id: cleanId || safeId(),
+            name: String(x.name || '').replace(/[\r\n]/g, '').slice(0, 40),
+            date: x.date,
+            yearly: x.yearly !== false,
+          };
+        });
       if (merge) {
         const seen = new Set(state.countdowns.map((c) => c.id));
         for (const cd of imported) {
@@ -2573,10 +2676,14 @@
       }
     }
     saveCountdowns(state);
-    saveEvents(state);
-    saveHolidayPreference(state);
     if (typeof document !== 'undefined') {
-      try { populateSettings(state); } catch (_) {}
+      try {
+        populateSettings(state);
+        const h = makeHelpers(state);
+        const tb = document.getElementById('today-btn');
+        if (tb) tb.textContent = h.L().today;
+        buildJumpOptions(state, h);
+      } catch (_) {}
     }
     return { ...validation, merge };
   }
@@ -2621,6 +2728,7 @@
             return;
           }
         }
+        validateCalendarImport(data);
         const choice = await chooseMerge(
           'Import calendar',
           'Merge adds these events to your calendar. Replace removes your events, countdowns and settings first, then loads the file. Cancel leaves your calendar as it is.',
@@ -2660,23 +2768,34 @@
       e.preventDefault();
       el.classList.add('drop-active');
     });
-    el.addEventListener('dragleave', () => el.classList.remove('drop-active'));
+    el.addEventListener('dragleave', (e) => {
+      if (!el.contains(e.relatedTarget)) el.classList.remove('drop-active');
+    });
     el.addEventListener('drop', (e) => {
       e.preventDefault();
       el.classList.remove('drop-active');
       if (!state.dragEvent) return;
       const toKey = el.dataset.key;
-      if (!toKey || toKey === state.dragEvent.fromKey) return;
-      const list = state.events[state.dragEvent.fromKey] || [];
+      const fromKey = state.dragEvent.fromKey;
+      if (!toKey || toKey === fromKey) return;
+      const list = state.events[fromKey] || [];
       const idx = list.findIndex((x) => x.id === state.dragEvent.id);
       if (idx < 0) return;
       const ev = list[idx];
+      const prevEndDate = ev.endDate;
       list.splice(idx, 1);
-      if (!list.length) delete state.events[state.dragEvent.fromKey];
-      if (ev.endDate) ev.endDate = addDaysKey(ev.endDate, dayOffset(state.dragEvent.fromKey, toKey));
+      if (!list.length) delete state.events[fromKey];
+      if (ev.endDate) ev.endDate = addDaysKey(ev.endDate, dayOffset(fromKey, toKey));
       if (!state.events[toKey]) state.events[toKey] = [];
       state.events[toKey].push(ev);
-      saveEvents(state);
+      if (!saveEvents(state)) {
+        state.events[toKey].pop();
+        if (!state.events[toKey].length) delete state.events[toKey];
+        ev.endDate = prevEndDate;
+        if (!state.events[fromKey]) state.events[fromKey] = [];
+        state.events[fromKey].splice(idx, 0, ev);
+        return;
+      }
       onDone();
     });
   }
@@ -2785,30 +2904,30 @@
     const lead = (firstDay - state.weekStart + 7) % 7;
 
     daysGrid.textContent = '';
+    const idx = buildEventIndex(state);
 
     const cells = [];
     for (let i = lead - 1; i >= 0; i--) {
       const day = daysInPrev - i;
-      cells.push(createDayCell(state, helpers, new Date(year, month - 1, day), day, true, false));
+      cells.push(createDayCell(state, helpers, new Date(year, month - 1, day), day, true, false, idx));
     }
     for (let day = 1; day <= daysInMonth; day++) {
       const d = new Date(year, month, day);
       const key = dateKey(year, month, day);
-      cells.push(createDayCell(state, helpers, d, day, false, key === todayKey));
+      cells.push(createDayCell(state, helpers, d, day, false, key === todayKey, idx));
     }
     const totalCells = lead + daysInMonth;
     const remaining = (7 - (totalCells % 7)) % 7;
     for (let day = 1; day <= remaining; day++) {
-      cells.push(createDayCell(state, helpers, new Date(year, month + 1, day), day, true, false));
+      cells.push(createDayCell(state, helpers, new Date(year, month + 1, day), day, true, false, idx));
     }
     const weeks = Math.max(1, Math.ceil(cells.length / 7));
     daysGrid.style.gridTemplateRows = 'repeat(' + weeks + ', minmax(0, 1fr))';
     cells.forEach((c) => daysGrid.appendChild(c));
-    renderMonthDeck(state, helpers);
+    renderMonthDeck(state, helpers, idx);
 
     const list = document.getElementById('month-events-list');
     list.classList.add('hidden');
-    list.classList.remove('as-view');
     list.textContent = '';
   }
 
@@ -2819,7 +2938,7 @@
     renderMonthEventsList(state, helpers);
   }
 
-  function createDayCell(state, helpers, date, dayNum, isOther, isToday) {
+  function createDayCell(state, helpers, date, dayNum, isOther, isToday, idx) {
     const cell = document.createElement('div');
     cell.className = 'day-cell';
     cell.setAttribute('role', 'gridcell');
@@ -2839,7 +2958,7 @@
     num.textContent = dayNum;
     cell.appendChild(num);
 
-    const dayEvents = getEventsForKey(state, key);
+    const dayEvents = getEventsForKey(state, key, idx);
     if (dayEvents.length > 0) {
       cell.classList.add('has-events');
       const hl = document.createElement('div');
@@ -2874,8 +2993,8 @@
     return dateKey(year, month, 1);
   }
 
-  function deckNextLine(state, key) {
-    const events = getEventsForKey(state, key).slice().sort((a, b) => {
+  function deckNextLine(state, key, idx) {
+    const events = getEventsForKey(state, key, idx).slice().sort((a, b) => {
       if (a.holiday && !b.holiday) return -1;
       if (!a.holiday && b.holiday) return 1;
       return timeToMinutes(a.time) - timeToMinutes(b.time);
@@ -2906,7 +3025,7 @@
     return when ? title + ' · ' + when + more : title + more;
   }
 
-  function renderMonthDeck(state, helpers) {
+  function renderMonthDeck(state, helpers, idx) {
     const key = deckFocusKey(state);
     const d = parseDateKey(key);
     const deck = document.getElementById('month-deck');
@@ -2918,7 +3037,7 @@
     const weekdayName = d.toLocaleDateString(locales[state.lang] || 'en-GB', { weekday: 'long' });
     weekday.textContent = weekdayName;
     num.textContent = d.getDate();
-    const line = deckNextLine(state, key);
+    const line = deckNextLine(state, key, idx);
     next.textContent = line;
     deck.setAttribute('aria-label', weekdayName + ' ' + d.getDate() + '. ' + line + '. Open day');
     deck.dataset.key = key;
@@ -2932,11 +3051,11 @@
     document.getElementById('year-view').classList.add('hidden');
     const weekList = document.getElementById('month-events-list');
     weekList.classList.add('hidden');
-    weekList.classList.remove('as-view');
     const wk = document.getElementById('week-view');
     wk.classList.remove('hidden');
     wk.textContent = '';
 
+    const idx = buildEventIndex(state);
     const todayKey = getTodayKey();
     const start = startOfWeek(state.currentDate);
     const hourPx = parseFloat(getComputedStyle(document.getElementById('pane-calendar') || document.documentElement).getPropertyValue('--week-hour')) || 48;
@@ -2984,7 +3103,7 @@
         slots.appendChild(s);
       }
 
-      const evs = getEventsForKey(state, key);
+      const evs = getEventsForKey(state, key, idx);
       assignWeekLanes(evs, key).forEach((item) => {
         const ev = item.ev;
         const pill = document.createElement('div');
@@ -3039,11 +3158,11 @@
     document.getElementById('week-view').classList.add('hidden');
     const yearList = document.getElementById('month-events-list');
     yearList.classList.add('hidden');
-    yearList.classList.remove('as-view');
     const yv = document.getElementById('year-view');
     yv.classList.remove('hidden');
     yv.textContent = '';
 
+    const idx = buildEventIndex(state);
     const year = state.currentDate.getFullYear();
     const todayKey = getTodayKey();
 
@@ -3080,7 +3199,7 @@
         const cell = document.createElement('div');
         cell.className = 'year-day';
         if (key === todayKey) cell.classList.add('today');
-        if (getEventsForKey(state, key).length) cell.classList.add('has-events');
+        if (getEventsForKey(state, key, idx).length) cell.classList.add('has-events');
         cell.textContent = day;
         cell.addEventListener('click', () => {
           state.currentDate = new Date(year, m, day);
@@ -3104,6 +3223,7 @@
     const el = document.getElementById('month-events-list');
     el.textContent = '';
 
+    const idx = buildEventIndex(state);
     const year = state.currentDate.getFullYear();
     const month = state.currentDate.getMonth();
     const daysInMonth = new Date(year, month + 1, 0).getDate();
@@ -3111,10 +3231,9 @@
 
     for (let day = 1; day <= daysInMonth; day++) {
       const key = dateKey(year, month, day);
-      getEventsForKey(state, key).forEach((ev) => rows.push({ key, day, ev }));
+      getEventsForKey(state, key, idx).forEach((ev) => rows.push({ key, day, ev }));
     }
 
-    el.classList.add('as-view');
     el.classList.remove('hidden');
     if (rows.length === 0) {
       const empty = document.createElement('div');
@@ -3315,10 +3434,22 @@
     const hourEl = document.getElementById(prefix + '-hour');
     const minEl = document.getElementById(prefix + '-minute');
     const hidden = document.getElementById(prefix);
+    if (minEl) {
+      minEl.querySelectorAll('option[data-custom-minute="true"]').forEach((opt) => opt.remove());
+    }
     if (timeStr && timeStr.includes(':')) {
       const [h, m] = timeStr.split(':');
       if (hourEl) hourEl.value = h;
-      if (minEl) minEl.value = m;
+      if (minEl) {
+        if (!Array.from(minEl.options).some((o) => o.value === m) && /^[0-5]\d$/.test(m)) {
+          const opt = document.createElement('option');
+          opt.value = m;
+          opt.textContent = m;
+          opt.dataset.customMinute = 'true';
+          minEl.appendChild(opt);
+        }
+        minEl.value = m;
+      }
       if (hidden) hidden.value = timeStr;
     } else {
       if (hourEl) hourEl.value = '';
@@ -3424,9 +3555,17 @@
     const title = document.getElementById('event-title').value.trim();
     if (!title) return;
 
+    const storeKey = state.editingKey || state.selectedDate;
+    if (!storeKey) return;
+
     const time = timeValues['event-time'] || document.getElementById('event-time').value;
     const endTime = timeValues['event-end-time'] || document.getElementById('event-end-time').value;
-    const endDate = document.getElementById('event-end-date').value || null;
+    let endDate = document.getElementById('event-end-date').value || null;
+    if (endDate && endDate < storeKey) {
+      alert('End date cannot be before the event start date.');
+      return;
+    }
+    if (endDate === storeKey) endDate = null;
     const reminderRaw = document.getElementById('event-reminder').value;
     const reminder = reminderRaw ? parseInt(reminderRaw, 10) : null;
 
@@ -3454,8 +3593,7 @@
     });
     if (!ev) return;
 
-    const storeKey = state.editingKey || state.selectedDate;
-    if (!storeKey) return;
+    const prevDay = state.events[storeKey] ? state.events[storeKey].slice() : null;
     if (!state.events[storeKey]) state.events[storeKey] = [];
     const existing = state.events[storeKey].findIndex((x) => x.id === id);
     if (existing >= 0) {
@@ -3464,7 +3602,11 @@
       state.events[storeKey].push(ev);
     }
 
-    saveEvents(state);
+    if (!saveEvents(state)) {
+      if (prevDay) state.events[storeKey] = prevDay;
+      else delete state.events[storeKey];
+      return;
+    }
     closeModal(state);
     openPanel(state, helpers, storeKey);
   }
@@ -3473,9 +3615,13 @@
     const id = document.getElementById('event-id').value;
     const storeKey = state.editingKey || state.selectedDate;
     if (!id || !storeKey) return;
+    const prevDay = state.events[storeKey] ? state.events[storeKey].slice() : null;
     state.events[storeKey] = (state.events[storeKey] || []).filter((x) => x.id !== id);
     if (state.events[storeKey].length === 0) delete state.events[storeKey];
-    saveEvents(state);
+    if (!saveEvents(state)) {
+      if (prevDay) state.events[storeKey] = prevDay;
+      return;
+    }
     closeModal(state);
     openPanel(state, helpers, storeKey);
   }
@@ -3522,13 +3668,12 @@
         }
         saveHolidayPreference(state);
         renderCalendar(state);
-        if (state.selectedDate) openPanel(state, helpers, state.selectedDate);
       });
       container.appendChild(item);
     }
   }
 
-  function renderImportantDatesList(state, helpers) {
+  function renderImportantDatesList(state, _helpers) {
     const container = document.getElementById('important-dates-toggles');
     container.textContent = '';
     for (const [id, meta] of Object.entries(IMPORTANT_DATES_META)) {
@@ -3556,7 +3701,6 @@
         }
         saveHolidayPreference(state);
         renderCalendar(state);
-        if (state.selectedDate) openPanel(state, helpers, state.selectedDate);
       });
       container.appendChild(item);
     }
@@ -3760,7 +3904,8 @@
   }
 
   function openSettings(_state) {
-    if ('Notification' in window) syncReminderBtn();
+    document.getElementById('event-panel').classList.add('hidden');
+    syncReminderBtn();
     document.getElementById('settings-modal').classList.remove('hidden');
   }
 
@@ -3780,8 +3925,6 @@
     'ambr3_calendar_accent',
     'privacy_calendar_theme',
     'ssc.pref_key_night_mode',
-    'ssc.pref_key_bg',
-    'ssc.pref_key_bg_custom',
   ];
 
   function clearAllData() {
@@ -3799,14 +3942,12 @@
         /* key already gone or storage unavailable */
       }
     }
-    if (window.SeclusaTheme && typeof window.SeclusaTheme.set === 'function') {
-      window.SeclusaTheme.set('dark');
-    }
     window.location.reload();
   }
 
   // ===== SEARCH =====
   function openSearch() {
+    document.getElementById('event-panel').classList.add('hidden');
     document.getElementById('search-overlay').classList.remove('hidden');
     const inp = document.getElementById('cal-search-input');
     inp.value = '';
@@ -3932,8 +4073,9 @@
   function toggleJump(state) {
     const pop = document.getElementById('jump-pop');
     if (pop.classList.contains('hidden')) {
-      document.getElementById('jump-month').value = state.currentDate.getMonth();
-      document.getElementById('jump-year').value = state.currentDate.getFullYear();
+      buildJumpOptions(state, makeHelpers(state));
+      document.getElementById('jump-month').value = String(state.currentDate.getMonth());
+      document.getElementById('jump-year').value = String(state.currentDate.getFullYear());
       pop.classList.remove('hidden');
     } else {
       pop.classList.add('hidden');
@@ -3943,6 +4085,7 @@
   function applyJump(state) {
     const m = parseInt(document.getElementById('jump-month').value, 10);
     const y = parseInt(document.getElementById('jump-year').value, 10);
+    if (Number.isNaN(m) || Number.isNaN(y)) return;
     state.currentDate = new Date(y, m, 1);
     document.getElementById('jump-pop').classList.add('hidden');
     setView(state, 'month');
@@ -3950,14 +4093,14 @@
 
   function prevPeriod(state) {
     if (state.currentView === 'week') state.currentDate.setDate(state.currentDate.getDate() - 7);
-    else if (state.currentView === 'year') state.currentDate.setFullYear(state.currentDate.getFullYear() - 1);
+    else if (state.currentView === 'year') state.currentDate = new Date(state.currentDate.getFullYear() - 1, 0, 1);
     else state.currentDate = new Date(state.currentDate.getFullYear(), state.currentDate.getMonth() - 1, 1);
     renderCalendar(state);
   }
 
   function nextPeriod(state) {
     if (state.currentView === 'week') state.currentDate.setDate(state.currentDate.getDate() + 7);
-    else if (state.currentView === 'year') state.currentDate.setFullYear(state.currentDate.getFullYear() + 1);
+    else if (state.currentView === 'year') state.currentDate = new Date(state.currentDate.getFullYear() + 1, 0, 1);
     else state.currentDate = new Date(state.currentDate.getFullYear(), state.currentDate.getMonth() + 1, 1);
     renderCalendar(state);
   }
@@ -3976,7 +4119,7 @@
     const scroll = input.closest('.form-scroll');
     if (!scroll) return;
     const focus = () => {
-      if (!input.closest('#event-form:not(.hidden)')) return;
+      if (!input.closest('#event-modal:not(.hidden)')) return;
       const inputBottom = input.offsetTop + input.offsetHeight;
       const scrollTop = scroll.scrollTop;
       const scrollVisible = scroll.clientHeight;
@@ -4014,7 +4157,6 @@
   }
 
   function bindEvents(state) {
-    const helpers = makeHelpers(state);
     const eventPanel = document.getElementById('event-panel');
     const eventModal = document.getElementById('event-modal');
     const settingsModal = document.getElementById('settings-modal');
@@ -4061,7 +4203,7 @@
     document.getElementById('prev-month').addEventListener('click', () => prevPeriod(state));
     document.getElementById('next-month').addEventListener('click', () => nextPeriod(state));
     todayBtn.addEventListener('click', () => goToday(state));
-    todayBtn.textContent = helpers.L().today;
+    todayBtn.textContent = makeHelpers(state).L().today;
     document.getElementById('current-month').addEventListener('click', () => toggleJump(state));
     document.getElementById('jump-month').addEventListener('change', () => applyJump(state));
     document.getElementById('jump-year').addEventListener('change', () => applyJump(state));
@@ -4073,7 +4215,7 @@
     if (monthDeck) {
       monthDeck.addEventListener('click', () => {
         const key = monthDeck.dataset.key;
-        if (key) openPanel(state, helpers, key);
+        if (key) openPanel(state, makeHelpers(state), key);
       });
     }
 
@@ -4092,25 +4234,17 @@
 
     document
       .getElementById('add-event-btn')
-      .addEventListener('click', () => openModal(state, helpers, state.selectedDate));
+      .addEventListener('click', () => openModal(state, makeHelpers(state), state.selectedDate));
     document.getElementById('close-modal').addEventListener('click', () => closeModal(state));
-    eventForm.addEventListener('submit', (e) => handleSubmit(state, helpers, e));
-    deleteBtn.addEventListener('click', () => handleDelete(state, helpers));
+    eventForm.addEventListener('submit', (e) => handleSubmit(state, makeHelpers(state), e));
+    deleteBtn.addEventListener('click', () => handleDelete(state, makeHelpers(state)));
 
     eventForm.querySelectorAll('input, textarea, select').forEach((el) => {
       el.addEventListener('focus', () => scrollInputIntoView(el));
     });
 
     document.querySelectorAll('.color-dot').forEach((dot) => {
-      dot.addEventListener('click', () => {
-        const colorInput = document.getElementById('event-color');
-        colorInput.value = dot.dataset.color;
-        document.querySelectorAll('.color-dot').forEach((d) => {
-          const active = d.dataset.color === dot.dataset.color;
-          d.classList.toggle('active', active);
-          d.setAttribute('aria-pressed', String(active));
-        });
-      });
+      dot.addEventListener('click', () => setEventColor(dot.dataset.color));
     });
 
     eventModal.addEventListener('click', (e) => {
@@ -4119,7 +4253,7 @@
 
     document.getElementById('holidays-btn').addEventListener('click', () => {
       closeSettings();
-      openHolidaysPanel(state, helpers);
+      openHolidaysPanel(state, makeHelpers(state));
     });
     document.getElementById('close-holidays-panel').addEventListener('click', closeHolidaysPanel);
     holidaysPanel.addEventListener('click', (e) => {
@@ -4184,27 +4318,18 @@
       if (e.target.checked && recurrence.value !== 'yearly') {
         recurrence.value = 'yearly';
         document.getElementById('recurrence-interval').value = '1';
-        const unitSpan = document.getElementById('recurrence-unit');
-        unitSpan.textContent = 'year(s)';
-        document.getElementById('recurrence-options').classList.remove('hidden');
+        showRecurrenceOptions('yearly');
       }
     });
 
     document.getElementById('event-recurrence').addEventListener('change', (e) => {
-      const container = document.getElementById('recurrence-options');
-      const unitSpan = document.getElementById('recurrence-unit');
-      if (e.target.value !== 'none') {
-        const units = { daily: 'day(s)', weekly: 'week(s)', monthly: 'month(s)', yearly: 'year(s)' };
-        unitSpan.textContent = units[e.target.value] || '';
-        container.classList.remove('hidden');
-      } else {
-        container.classList.add('hidden');
-      }
+      if (e.target.value !== 'none') showRecurrenceOptions(e.target.value);
+      else hideRecurrenceOptions();
     });
 
     document.getElementById('search-btn').addEventListener('click', openSearch);
     document.getElementById('close-search').addEventListener('click', closeSearch);
-    document.getElementById('cal-search-input').addEventListener('input', (e) => runSearch(state, helpers, e.target.value));
+    document.getElementById('cal-search-input').addEventListener('input', (e) => runSearch(state, makeHelpers(state), e.target.value));
     document.getElementById('cal-search-input').addEventListener('keydown', (e) => {
       if (e.key === 'Escape') closeSearch();
     });
@@ -4222,6 +4347,7 @@
       if (e.target.id === 'settings-modal') closeSettings();
     });
     document.getElementById('lang-select').addEventListener('change', (e) => {
+      if (!hasOwn(LANGS, e.target.value)) return;
       state.lang = e.target.value;
       saveSettings(state);
       const h = makeHelpers(state);
@@ -4243,41 +4369,31 @@
     const exportJsonEncBtn = document.getElementById('bu-export-json-enc');
     const shareIcsBtn = document.getElementById('bu-share-ics');
     const exportIcsBtn = document.getElementById('bu-export-ics');
-    const afterExport = () => {
-      if (typeof closeSheet === 'function') closeSheet();
+    let exportBusy = false;
+    const runExport = (fn) => {
+      if (exportBusy) return;
+      exportBusy = true;
+      fn()
+        .then((ok) => {
+          if (ok && typeof closeSheet === 'function') closeSheet();
+        })
+        .catch((err) => showBackupToast(err && err.message ? err.message : 'Backup failed.'))
+        .finally(() => {
+          exportBusy = false;
+        });
     };
-    if (shareJsonBtn) {
-      shareJsonBtn.addEventListener('click', () => {
-        shareJson(state, false).then(afterExport).catch(() => showBackupToast('Backup failed.'));
-      });
-    }
-    if (exportJsonBtn) {
-      exportJsonBtn.addEventListener('click', () => {
-        exportJson(state, false).then(afterExport).catch(() => showBackupToast('Backup failed.'));
-      });
-    }
+    if (shareJsonBtn) shareJsonBtn.addEventListener('click', () => runExport(() => shareJson(state, false)));
+    if (exportJsonBtn) exportJsonBtn.addEventListener('click', () => runExport(() => exportJson(state, false)));
     if (shareJsonEncBtn) {
       shareJsonEncBtn.hidden = !encOk;
-      shareJsonEncBtn.addEventListener('click', () => {
-        shareJson(state, true).then(afterExport).catch(() => showBackupToast('Backup failed.'));
-      });
+      shareJsonEncBtn.addEventListener('click', () => runExport(() => shareJson(state, true)));
     }
     if (exportJsonEncBtn) {
       exportJsonEncBtn.hidden = !encOk;
-      exportJsonEncBtn.addEventListener('click', () => {
-        exportJson(state, true).then(afterExport).catch(() => showBackupToast('Backup failed.'));
-      });
+      exportJsonEncBtn.addEventListener('click', () => runExport(() => exportJson(state, true)));
     }
-    if (shareIcsBtn) {
-      shareIcsBtn.addEventListener('click', () => {
-        shareIcs(state).then(afterExport).catch(() => showBackupToast('Backup failed.'));
-      });
-    }
-    if (exportIcsBtn) {
-      exportIcsBtn.addEventListener('click', () => {
-        exportIcs(state).then(afterExport).catch(() => showBackupToast('Backup failed.'));
-      });
-    }
+    if (shareIcsBtn) shareIcsBtn.addEventListener('click', () => runExport(() => shareIcs(state)));
+    if (exportIcsBtn) exportIcsBtn.addEventListener('click', () => runExport(() => exportIcs(state)));
     const importBtn = document.getElementById('bu-import');
     const fileInput = document.getElementById('backup-file-input');
     if (importBtn && fileInput) {
@@ -4303,10 +4419,18 @@
     });
 
     let touchStartX = 0;
+    let touchStartY = 0;
+    let touchActive = false;
     document.getElementById('calendar').addEventListener(
       'touchstart',
       (e) => {
+        if (e.touches.length !== 1) {
+          touchActive = false;
+          return;
+        }
+        touchActive = true;
         touchStartX = e.touches[0].clientX;
+        touchStartY = e.touches[0].clientY;
       },
       { passive: true },
     );
@@ -4314,9 +4438,12 @@
     document.getElementById('calendar').addEventListener(
       'touchend',
       (e) => {
-        const diff = touchStartX - e.changedTouches[0].clientX;
-        if (Math.abs(diff) > 60) {
-          if (diff > 0) nextPeriod(state);
+        if (!touchActive || !e.changedTouches.length) return;
+        touchActive = false;
+        const dx = touchStartX - e.changedTouches[0].clientX;
+        const dy = touchStartY - e.changedTouches[0].clientY;
+        if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) {
+          if (dx > 0) nextPeriod(state);
           else prevPeriod(state);
         }
       },
@@ -4324,11 +4451,15 @@
     );
 
     document.addEventListener('keydown', (e) => {
+      if (document.querySelector('dialog[open]')) return;
+      if (document.querySelector('.sheet.open')) return;
       if (calSheet && calSheet.classList.contains('open')) {
-        if (e.key === 'Escape') {
-          closeCalMenu();
-          return;
-        }
+        if (e.key === 'Escape') closeCalMenu();
+        return;
+      }
+      if (!jumpPop.classList.contains('hidden')) {
+        if (e.key === 'Escape') jumpPop.classList.add('hidden');
+        return;
       }
       if (!eventModal.classList.contains('hidden')) {
         if (e.key === 'Escape') closeModal(state);
@@ -4362,6 +4493,9 @@
         }
         return;
       }
+      if (e.altKey || e.ctrlKey || e.metaKey) return;
+      const tag = e.target && e.target.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
       if (e.key === 'ArrowLeft') prevPeriod(state);
       else if (e.key === 'ArrowRight') nextPeriod(state);
     });
@@ -4428,10 +4562,18 @@
       applyCalendarImport,
       parseIcsDateTime,
       getSpanningEventsForKey,
+      getEventsForKey,
+      buildEventIndex,
+      loadEvents,
+      loadHolidayPreference,
+      loadSettings,
+      getLangData,
       precomputeAllHolidays,
       precomputeImportantDates,
       WORLD_HOLIDAYS_DATA,
+      COUNTRY_META,
       IMPORTANT_DATES_META,
+      LANGS,
       icsEscape,
       icsUnescape,
       jsonExportContent,

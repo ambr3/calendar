@@ -7,11 +7,11 @@
    Only the shell is cached: no request or response body carrying event data
    ever passes through here. */
 const CACHE_PREFIX = "seclusa-calendar-shell-";
-const CACHE = CACHE_PREFIX + "v0.3.19";
+const CACHE = CACHE_PREFIX + "v0.3.20";
 const SHELL = ["./", "./index.html",
-  "./seclusa-base.css", "./seclusa-base.css?v=0.3.19",
-  "./app.css", "./app.css?v=0.3.19",
-  "./calendar/theme.css", "./calendar/theme.css?v=0.3.19",
+  "./seclusa-base.css", "./seclusa-base.css?v=0.3.20",
+  "./app.css", "./app.css?v=0.3.20",
+  "./calendar/theme.css", "./calendar/theme.css?v=0.3.20",
   "./src/theme-boot.js", "./src/seclusa-backup.js", "./src/theme-sheet.js", "./src/shell.js", "./calendar/app.js",
   "./manifest.webmanifest", "./icon.svg",
   "./icon-192.png", "./icon-512.png", "./icon-maskable-512.png",
@@ -25,11 +25,14 @@ const SHELL = ["./", "./index.html",
 /* Required for a usable offline launch. Optional icons and fonts may fail
    without aborting install. Every script and stylesheet is here: if one of
    them were missing from the cache, the app would load and then break. */
-const CRITICAL = ["./index.html", "./seclusa-base.css?v=0.3.19",
-  "./app.css?v=0.3.19", "./calendar/theme.css?v=0.3.19",
+const CRITICAL = ["./index.html", "./seclusa-base.css?v=0.3.20",
+  "./app.css?v=0.3.20", "./calendar/theme.css?v=0.3.20",
   "./src/theme-boot.js", "./src/seclusa-backup.js", "./src/theme-sheet.js", "./src/shell.js", "./calendar/app.js"];
 
-const CACHEABLE = new Set(SHELL.map((u) => new URL(u, self.location.href).pathname));
+const CACHEABLE = new Set(SHELL.map((u) => {
+  const p = new URL(u, self.location.href);
+  return p.pathname + p.search;
+}));
 
 function offlineResponse() {
   return new Response("<!doctype html><meta charset=\"utf-8\">" +
@@ -55,7 +58,7 @@ function isShellNavigation(url) {
 self.addEventListener("install", (event) => {
   event.waitUntil(
     caches.open(CACHE)
-      .then((c) => Promise.allSettled(SHELL.map((u) => c.add(u))).then((results) => {
+      .then((c) => Promise.allSettled(SHELL.map((u) => c.add(new Request(u, { cache: "reload" })))).then((results) => {
         const failed = [];
         for (let i = 0; i < SHELL.length; i++) {
           if (results[i].status === "rejected" && CRITICAL.indexOf(SHELL[i]) >= 0) {
@@ -95,7 +98,7 @@ self.addEventListener("fetch", (event) => {
              same-origin page must not be stored under index.html. */
           if (res.ok && res.type === "basic" && isShellNavigation(url)) {
             const copy = res.clone();
-            caches.open(CACHE).then((c) => c.put("./index.html", copy)).catch(() => {});
+            event.waitUntil(caches.open(CACHE).then((c) => c.put("./index.html", copy)).catch(() => {}));
           }
           return res;
         })
@@ -114,9 +117,9 @@ self.addEventListener("fetch", (event) => {
     ownMatch(req).then((hit) => hit || fetch(req).then((res) => {
       // Only shell files are stored. Any other same-origin GET passes through,
       // so the cache cannot grow with URLs the app never asked for.
-      if (res.ok && res.type === "basic" && CACHEABLE.has(url.pathname)) {
+      if (res.ok && res.type === "basic" && CACHEABLE.has(url.pathname + url.search)) {
         const copy = res.clone();
-        ownCache().then((c) => c.put(req, copy)).catch(() => {});
+        event.waitUntil(ownCache().then((c) => c.put(req, copy)).catch(() => {}));
       }
       return res;
     }).catch(() => new Response("", { status: 503, statusText: "Offline" })))

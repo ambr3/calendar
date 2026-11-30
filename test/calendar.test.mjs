@@ -320,6 +320,145 @@ function eq(name, got, want) {
   const important = core.precomputeImportantDates(core.IMPORTANT_DATES_META, 2030, 2030);
   check("important dates precompute covers a far year when asked",
     !!(important.halloween && important.halloween["2030-10-31"]));
+
+  const h2026 = core.precomputeAllHolidays(core.WORLD_HOLIDAYS_DATA, 2026, 2027);
+  eq("AU 2026 Easter Saturday is Apr 4 (before Easter Sunday Apr 5)",
+    h2026.au["2026-04-04"], "Easter Saturday");
+  eq("AU 2026 Easter Monday is preserved on Apr 6",
+    h2026.au["2026-04-06"], "Easter Monday");
+  eq("PH 2026 Maundy Thursday is Apr 2",
+    h2026.ph["2026-04-02"], "Maundy Thursday");
+  eq("PH 2026 Good Friday is preserved on Apr 3",
+    h2026.ph["2026-04-03"], "Good Friday");
+  eq("CA 2027 Victoria Day is Monday May 24",
+    h2027Victoria(h2026), "Victoria Day");
+  eq("DK Grundlovsdag is June 5",
+    h2026.dk["2026-06-05"], "Grundlovsdag");
+  eq("SE 2026 Pingstdagen is Pentecost Sunday May 24 (+49)",
+    h2026.se["2026-05-24"], "Pingstdagen");
+  eq("NO 2026 Første pinsedag is May 24 (+49)",
+    h2026.no["2026-05-24"], "Første pinsedag");
+  eq("DK 2026 Første pinsedag is May 24 (+49)",
+    h2026.dk["2026-05-24"], "Første pinsedag");
+  eq("FI 2026 Helluntaipäivä is May 24 (+49)",
+    h2026.fi["2026-05-24"], "Helluntaipäivä");
+  eq("JP Constitution Day uses Japanese kanji",
+    h2026.jp["2026-05-03"], "憲法記念日");
+}
+
+function h2027Victoria(tables) {
+  return tables.ca["2027-05-24"];
+}
+
+/* ------------------------------------------- hardening & audit regressions */
+{
+  /* Prototype key guards */
+  eq("getLangData rejects prototype keys like toString",
+    core.getLangData("toString").today, "Today");
+  const protoState = core.createInitialState();
+  core.applyCalendarImport(protoState, {
+    events: {},
+    settings: { lang: "toString", countries: ["constructor", "uk"], important: ["__proto__", "halloween"] },
+  }, { merge: false });
+  eq("import rejects prototype lang key", protoState.lang, "en");
+  eq("import filters prototype country keys", protoState.selectedCountries, ["uk"]);
+  eq("import filters prototype important keys", protoState.enabledImportantDates, ["halloween"]);
+
+  /* Merge does not overwrite user settings */
+  const keepSettings = core.createInitialState();
+  keepSettings.lang = "fr";
+  keepSettings.selectedCountries = ["fr"];
+  core.applyCalendarImport(keepSettings, {
+    events: { "2026-11-10": [{ id: "m1", title: "Merged" }] },
+    settings: { lang: "de", countries: ["de"] },
+  }, { merge: true });
+  eq("merge keeps existing lang", keepSettings.lang, "fr");
+  eq("merge keeps existing countries", keepSettings.selectedCountries, ["fr"]);
+
+  /* sanitizeEvent strips holiday/important/country and fixes CR-only id */
+  const cleanEv = core.sanitizeEvent({
+    id: "\r\n",
+    title: "Injected\r\nLine",
+    holiday: true,
+    important: true,
+    country: "UK",
+  });
+  check("sanitizeEvent replaces newline-only id with generated id", cleanEv.id.length > 0);
+  check("sanitizeEvent strips forged holiday flag", cleanEv.holiday === undefined);
+  check("sanitizeEvent strips forged important flag", cleanEv.important === undefined);
+  check("sanitizeEvent strips forged country field", cleanEv.country === undefined);
+  check("sanitizeEvent removes newlines from title", !/[\r\n]/.test(cleanEv.title));
+
+  /* Empty holiday preferences persist instead of snapping back to defaults */
+  context.localStorage.setItem("privacy_calendar_holidays_v2", JSON.stringify({ countries: [], important: [] }));
+  const emptyHolState = core.createInitialState();
+  core.loadHolidayPreference(emptyHolState, core.COUNTRY_META, core.IMPORTANT_DATES_META);
+  eq("loadHolidayPreference preserves empty countries []", emptyHolState.selectedCountries, []);
+  eq("loadHolidayPreference preserves empty important []", emptyHolState.enabledImportantDates, []);
+
+  /* loadEvents rejects JSON array "[]" */
+  context.localStorage.setItem("privacy_calendar_events", "[]");
+  const arrState = core.createInitialState();
+  core.loadEvents(arrState);
+  check("loadEvents resets JSON array to plain object", !Array.isArray(arrState.events) && typeof arrState.events === "object");
+
+  /* Lone CR in icsEscape */
+  eq("icsEscape escapes lone CR", core.icsEscape("a\rb\nc\r\nd"), "a\\nb\\nc\\nd");
+
+  /* Single-day all-day ICS export & round-trip */
+  const allDayState = core.createInitialState();
+  allDayState.events = {
+    "2026-11-15": [{ id: "allday1", title: "Day Off" }],
+  };
+  const allDayIcs = core.icsExportContent(allDayState);
+  check("all-day ICS DTEND is exclusive (+1 day)",
+    /DTSTART;VALUE=DATE:20261115/.test(allDayIcs) && /DTEND;VALUE=DATE:20261116/.test(allDayIcs), allDayIcs);
+  check("ICS DTSTAMP ends with Z (UTC)", /DTSTAMP:\d{8}T\d{6}Z/.test(allDayIcs), allDayIcs);
+  const allDayBack = core.createInitialState();
+  core.importIcs(allDayBack, () => {}, allDayIcs, { merge: false });
+  eq("single-day all-day ICS round-trips with endDate null (not yesterday)",
+    (allDayBack.events["2026-11-15"] || [])[0].endDate, null);
+
+  /* Nested VALARM in ICS does not pollute VEVENT SUMMARY/DESCRIPTION */
+  const alarmIcs = [
+    "BEGIN:VCALENDAR",
+    "BEGIN:VEVENT",
+    "UID:evt-1@work.example",
+    "DTSTART:20261120",
+    "SUMMARY:Flight",
+    "DESCRIPTION:Gate B2",
+    "BEGIN:VALARM",
+    "ACTION:DISPLAY",
+    "SUMMARY:Alarm Summary",
+    "DESCRIPTION:Alarm Desc",
+    "END:VALARM",
+    "END:VEVENT",
+    "END:VCALENDAR",
+  ].join("\r\n");
+  const alarmState = core.createInitialState();
+  core.importIcs(alarmState, () => {}, alarmIcs, { merge: false });
+  const flight = (alarmState.events["2026-11-20"] || [])[0] || {};
+  eq("ICS ignores VALARM SUMMARY", flight.title, "Flight");
+  eq("ICS ignores VALARM DESCRIPTION", flight.desc, "Gate B2");
+  eq("ICS preserves non-local UID domain", flight.id, "evt-1@work.example");
+
+  /* Multi-day recurring event spans on subsequent occurrences */
+  const recSpanState = core.createInitialState();
+  recSpanState.events = {
+    "2026-11-02": [{
+      id: "conf",
+      title: "Weekly 2-Day Sprint",
+      endDate: "2026-11-03",
+      recurrence: { frequency: "weekly", interval: 1, endDate: null },
+    }],
+  };
+  const idx = core.buildEventIndex(recSpanState);
+  check("multi-day recurring appears on initial span day 2",
+    core.getSpanningEventsForKey(recSpanState, "2026-11-03", idx).length === 1);
+  check("multi-day recurring appears on next week's span day 2",
+    core.getSpanningEventsForKey(recSpanState, "2026-11-10", idx).length === 1);
+  check("multi-day recurring does not appear on day 3",
+    core.getSpanningEventsForKey(recSpanState, "2026-11-11", idx).length === 0);
 }
 
 /* ------------------------------------------------------------------ report */

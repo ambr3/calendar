@@ -27,6 +27,7 @@ function chooseMerge(title, text) {
     $("ch-merge").onclick = () => done("merge");
     $("ch-replace").onclick = () => done("replace");
     $("ch-cancel").onclick = () => done(null);
+    if (dlg.open) dlg.close();
     dlg.showModal();
   });
 }
@@ -116,13 +117,8 @@ function closeSheet() {
     document.querySelectorAll('meta[name="theme-color"]').forEach((m) => {
       m.setAttribute("content", colour);
     });
-    const label = document.getElementById("theme-toggle-label");
-    if (label) label.textContent = "Theme";
-    const btn = document.getElementById("theme-toggle");
-    if (btn) {
-      btn.setAttribute("aria-pressed", mode === "system" ? "false" : "true");
-      btn.title = "Theme settings";
-    }
+    const scheme = document.querySelector('meta[name="color-scheme"]');
+    if (scheme) scheme.setAttribute("content", theme);
   }
 
   function setMode(mode) {
@@ -130,6 +126,9 @@ function closeSheet() {
     safeSet(THEME_KEY, mode);
     safeRemove(LEGACY_KEY);
     applyMode(mode);
+    if (window.SeclusaThemeSheet && typeof window.SeclusaThemeSheet.syncSheetUi === "function") {
+      window.SeclusaThemeSheet.syncSheetUi(readMode);
+    }
   }
 
   /* Import/export and clear-all call this so shell owns the theme key. */
@@ -162,7 +161,7 @@ function closeSheet() {
     });
   }
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") closeSheet();
+    if (e.key === "Escape" && !document.querySelector("dialog[open]")) closeSheet();
   });
 
   applyMode(readMode());
@@ -171,7 +170,6 @@ function closeSheet() {
     window.SeclusaThemeSheet.wire({
       getMode: readMode,
       setMode: setMode,
-      showSheet: showSheet,
     });
   }
 })();

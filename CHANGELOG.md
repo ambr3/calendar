@@ -2,6 +2,18 @@
 
 All notable changes to **Seclusa Calendar**.
 
+## 0.3.20 — 2026-11-30
+
+### Fixed
+- Event editor opens in front of the day panel instead of behind it, and overlays keep a translucent scrim in both themes.
+- Search box, countdown Add button, menu separator, and the default blue colour swatch render as styled.
+- Public Dates stays open while toggling holidays, and turning off every country or important date now saves across reloads.
+- Single-day all-day iCalendar exports round-trip cleanly without shifting end dates, and nested VALARM blocks no longer overwrite event titles or notes.
+- Corrected built-in public holiday dates for Australia, Canada, Denmark, Japan, Nordic Pentecost, and the Philippines.
+- Hardened backup imports against prototype keys, forged holiday flags, and storage quota errors, and stopped Calendar boot from changing sibling apps' shared background key.
+- Indexed recurring and spanning events for faster Year view rendering and added recurring multi-day span support.
+- Removed dead CSS and script code and added 35 regression tests.
+
 ## 0.3.19 — 2026-11-30
 
 ### Changed

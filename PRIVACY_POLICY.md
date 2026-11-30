@@ -8,7 +8,7 @@ Seclusa Calendar is a static progressive web app. It is provided as-is at no cos
 
 **Nothing.** The app does not create accounts, send analytics, set tracking cookies, or upload your calendar events. Data stays in this browser (localStorage).
 
-Optional reminder notifications require your explicit permission in the browser. Backups are written only to files you choose to download; nothing is sent to a server.
+Optional reminder notifications require your explicit permission in the browser. Backups are written only to files you choose to download or share; nothing is sent to a server.
 
 The service worker may revalidate same-origin app shell files when you are online. It does not transmit event contents.
 
