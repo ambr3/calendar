@@ -1,40 +1,24 @@
 # Seclusa Calendar
 
-A calendar you can add to your phone or computer.
+A private calendar for your phone or computer.
 
-Everything you add stays on your own device. There is no account to make and no
-server sending anything anywhere.
+- Month, week, year, and list views.
+- Add events with a time, colour, note, repeat, and optional reminder.
+- Keep track of holidays, countdowns, and birthdays.
+- Save or share a backup (with optional password protection) or export as a calendar file.
+- Works offline once loaded and can be added to your home screen. No accounts, no adverts, and everything stays on your device.
+- Open: https://ambr3.github.io/calendar/
 
-## Features
+## Licence
 
-- Version 0.3.18
-- Month, week, year and list views
-- Events with a time, colour, note, recurrence and an optional reminder
-- Holidays and countdowns, with birthdays as a separate list
-- Share or save backups as JSON (optional encryption) or iCalendar (.ics); 30-day reminder
-- Add it to your home screen and it opens on its own, no browser needed, and
-  works with no internet connection
-- Everything is stored on your device. Clearing your browser data removes it
+GPL-3.0. See [LICENSE](LICENSE) and [LICENSE-GPL-3.0](LICENSE-GPL-3.0).
 
-## Usage
+DM Sans and Sora fonts are included under the SIL Open Font License 1.1 (notices are in `assets/fonts/`).
 
-Open it, pick a day, then press **Add Event**.
+## Disclaimer
 
-To add it to your home screen, open your browser's menu and choose "Add to Home
-Screen".
+These projects are built by a hobbyist with AI coding tools, mainly Cursor. I review the code as well as I can, but I'm not a professional software developer, and the code has not been independently security audited.
 
-## HTTP Observatory
+I've kept these apps static, with no server-side code, to limit the risk. Even so, use them at your own risk. I'd avoid relying on them for anything that handles sensitive data or needs strong security.
 
-GitHub Pages cannot set framing / nosniff response headers, so Observatory grades this **B** — those −20/−5 knobs matter little here (no login, payments, or privileged actions; browsers already type JS/CSS correctly).
-What actually protects you is already in the pages: no third-party calls, `connect-src 'none'`, no unsafe inline/eval, local-only data. ([scan PDF](Scan%20results%20-%20HTTP%20Observatory%20_%20MDN.pdf))
-
-## License
-
-The calendar is released under the GNU General Public License v3.0, see
-[LICENSE-GPL-3.0](LICENSE-GPL-3.0).
-
-DM Sans and Sora fonts are included under the SIL Open Font License 1.1; their
-notices are in `assets/fonts/`.
-
-[LICENSE](LICENSE) explains the code licence; the font notices are included with
-the font files.
+The code is open source, so anyone is welcome to read, improve, or fix it. If you spot a security issue or a bug, please open an issue or a pull request.

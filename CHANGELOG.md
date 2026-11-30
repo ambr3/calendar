@@ -2,6 +2,11 @@
 
 All notable changes to **Seclusa Calendar**.
 
+## 0.3.19 — 2026-11-30
+
+### Changed
+- Simplified README in plain English and added hobbyist/AI disclaimer.
+
 ## 0.3.18 — 2026-11-24
 
 ### Fixed
