@@ -2,6 +2,11 @@
 
 All notable changes to **Seclusa Calendar**.
 
+## 0.3.21 — 2026-12-17
+
+### Added
+- Animated start-up screen (logo, name, tagline, orange ring and spinner) that stays up for about 1.8s and respects reduced motion.
+
 ## 0.3.20 — 2026-11-30
 
 ### Fixed

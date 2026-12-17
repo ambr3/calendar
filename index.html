@@ -20,11 +20,23 @@
 <link rel="apple-touch-icon" href="icon-192.png">
 <script src="src/theme-boot.js"></script>
 <!-- Base palette first: app.css and calendar/theme.css both build on it. -->
-<link rel="stylesheet" href="seclusa-base.css?v=0.3.20">
-<link rel="stylesheet" href="app.css?v=0.3.20">
-<link rel="stylesheet" href="calendar/theme.css?v=0.3.20">
+<link rel="stylesheet" href="seclusa-base.css?v=0.3.21">
+<link rel="stylesheet" href="app.css?v=0.3.21">
+<link rel="stylesheet" href="calendar/theme.css?v=0.3.21">
 </head>
 <body class="pane-calendar">
+
+<div id="splash" aria-hidden="true">
+  <div class="sp-stage">
+    <div class="sp-glow"></div>
+    <div class="sp-ring"></div>
+    <div class="sp-orbit"><span class="sp-dot"></span></div>
+    <img class="sp-logo" src="icon.svg" alt="" width="96" height="96">
+  </div>
+  <div class="sp-name">Seclusa Calendar</div>
+  <div class="sp-tag">Private. On your device.</div>
+  <div class="sp-spin"></div>
+</div>
 
 <section id="pane-calendar" class="app-pane" aria-label="Calendar">
 <div id="app">
@@ -102,7 +114,7 @@
           <a href="https://github.com/ambr3/calendar" target="_blank" rel="noopener noreferrer">GPL-3.0</a>
           · Made with <span class="heart" role="img" aria-label="love">❤️</span>
           <span class="flag" role="img" aria-label="United Kingdom">🇬🇧</span>
-          · v0.3.20
+          · v0.3.21
         </p>
       </footer>
 
@@ -488,7 +500,7 @@
   <h3>About</h3>
   <div class="about-body">
     <p class="about-title">Seclusa Calendar</p>
-    <p class="about-version">Version 0.3.20</p>
+    <p class="about-version">Version 0.3.21</p>
     <p>A private calendar. Everything stays on this device — no accounts, no tracking, no servers.</p>
     <h4>Licence</h4>
     <p><strong>GPL-3.0.</strong> Source: <a href="https://github.com/ambr3/calendar" target="_blank" rel="noopener noreferrer">github.com/ambr3/calendar</a>.

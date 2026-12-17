@@ -32,6 +32,24 @@ function chooseMerge(title, text) {
   });
 }
 
+/* Start-up screen: stays at least ~1.8s from page start so the animation can
+   play, then eases away. Reduced motion skips the wait. */
+(function () {
+  const MIN_MS = 1800;
+  function hideSplash() {
+    const el = $("splash");
+    if (!el) return;
+    const reduce = !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+    const wait = reduce ? 0 : Math.max(0, MIN_MS - performance.now());
+    setTimeout(() => {
+      el.classList.add("leave");
+      setTimeout(() => el.remove(), reduce ? 0 : 400);
+    }, wait);
+  }
+  if (document.readyState === "complete") hideSplash();
+  else window.addEventListener("load", hideSplash, { once: true });
+})();
+
 let openSheet = null;
 
 function showSheet(id) {

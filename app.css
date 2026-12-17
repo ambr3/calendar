@@ -172,3 +172,69 @@ dialog .acts button{padding:9px 18px;border-radius:99px;font-weight:500}
 dialog .acts .primary{background:var(--accent);color:var(--accent-text)}
 dialog .acts .ghost{background:var(--surface-2)}
 
+/* Start-up screen: covers the app until shell.js hides it (at least ~1.8s from
+   page start). The CSS-only fade at 2.8s is a failsafe if the script never runs,
+   so the app is never hidden for more than about 3s. */
+#splash{
+  position:fixed;inset:0;z-index:1000;background:var(--bg);color:var(--text);
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;
+  animation:sp-failsafe .3s ease 2.8s forwards;
+}
+#splash.leave{
+  opacity:0;transform:scale(1.04);pointer-events:none;
+  transition:opacity .35s ease,transform .35s ease;
+}
+.sp-stage{position:relative;width:96px;height:96px;margin-bottom:34px}
+.sp-stage>*{position:absolute}
+.sp-logo{
+  inset:0;width:96px;height:96px;border-radius:22px;box-shadow:0 0 0 1px var(--border);
+  animation:sp-pop .6s cubic-bezier(.2,.9,.3,1.25) both;
+}
+.sp-glow{
+  inset:-60px;border-radius:50%;
+  background:radial-gradient(circle,var(--warm-glow) 0%,transparent 65%);
+  animation:sp-fade .6s ease-out both;
+}
+.sp-ring{
+  inset:-4px;border-radius:28px;border:2px solid var(--warm);opacity:0;
+  animation:sp-ring 1.4s ease-out .6s infinite;
+}
+.sp-orbit{inset:-22px;animation:sp-spin 1.8s linear .6s infinite}
+.sp-dot{
+  position:absolute;top:0;left:50%;width:8px;height:8px;margin-left:-4px;border-radius:50%;
+  background:var(--warm-strong);
+}
+.sp-name{
+  font:700 24px/1.2 Sora,var(--font-body);letter-spacing:.01em;
+  animation:sp-rise .5s ease-out .3s both;
+}
+.sp-tag{
+  font-size:14px;color:var(--text-dim);
+  animation:sp-rise .5s ease-out .7s both;
+}
+.sp-spin{
+  width:22px;height:22px;margin-top:26px;border-radius:50%;
+  border:2px solid var(--border-strong);border-top-color:var(--warm);
+  animation:sp-fade .4s ease-out 1s both,sp-spin .9s linear 1s infinite;
+}
+@keyframes sp-pop{
+  0%{opacity:0;transform:scale(.55)}
+  70%{opacity:1;transform:scale(1.08)}
+  100%{opacity:1;transform:scale(1)}
+}
+@keyframes sp-fade{from{opacity:0}to{opacity:1}}
+@keyframes sp-rise{
+  from{opacity:0;transform:translateY(12px)}
+  to{opacity:1;transform:translateY(0)}
+}
+@keyframes sp-ring{
+  0%{opacity:.7;transform:scale(1)}
+  100%{opacity:0;transform:scale(1.7)}
+}
+@keyframes sp-spin{to{transform:rotate(360deg)}}
+@keyframes sp-failsafe{to{opacity:0;visibility:hidden}}
+@media (prefers-reduced-motion:reduce){
+  #splash *{animation:none !important}
+  #splash.leave{transition:none}
+  .sp-ring,.sp-orbit,.sp-spin{display:none}
+}
