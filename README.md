@@ -8,6 +8,7 @@ A private calendar for your phone or computer.
 - Save or share a backup (with optional password protection) or export as a calendar file.
 - Works offline once loaded and can be added to your home screen. No accounts, no adverts, and everything stays on your device.
 - Open: https://ambr3.github.io/calendar/
+- F-Droid repo: https://ambr3.github.io/fdroid/repo
 
 ## Android APK (optional)
 
