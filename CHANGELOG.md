@@ -157,13 +157,6 @@ All notable changes to **Seclusa Calendar**.
 ### Changed
 - Version bump for GitHub Pages publish.
 
-## 0.3.1 — 2026-11-02
-
-### Added
-- HTTP Observatory scan PDF; README notes why a **B** on GitHub Pages is
-  accepted (missing framing/nosniff headers; real protection is the meta CSP
-  and local-only data).
-
 ## 0.3.0 — 2026-11-02
 
 ### Changed
