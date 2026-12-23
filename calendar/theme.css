@@ -454,7 +454,10 @@
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: normal;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
 /* Night mode accent is pure white. Ease it so the day panel is not glaring. */
@@ -2224,10 +2227,6 @@
     margin-top: 10px;
     padding-top: 10px;
     font-size: clamp(0.85rem, min(7cqh, 5.5cqw), 1.1rem);
-    white-space: normal;
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
   }
 }
 

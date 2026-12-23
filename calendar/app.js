@@ -3041,6 +3041,23 @@
     next.textContent = line;
     deck.setAttribute('aria-label', weekdayName + ' ' + d.getDate() + '. ' + line + '. Open day');
     deck.dataset.key = key;
+    fitMonthDeck(deck, num);
+    if (!deckResizeObserver && typeof ResizeObserver === 'function') {
+      deckResizeObserver = new ResizeObserver(() => fitMonthDeck(deck, num));
+      deckResizeObserver.observe(deck);
+    }
+  }
+
+  /* Large system font sizes enlarge the day number too and push the status line
+     out of the card. Shrink only the number until everything fits. */
+  let deckResizeObserver = null;
+  function fitMonthDeck(deck, num) {
+    num.style.fontSize = '';
+    let size = parseFloat(getComputedStyle(num).fontSize);
+    while (deck.scrollHeight > deck.clientHeight + 1 && size > 24) {
+      size *= 0.9;
+      num.style.fontSize = size + 'px';
+    }
   }
 
   function renderWeekView(state, helpers) {

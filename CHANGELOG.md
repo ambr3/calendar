@@ -2,6 +2,14 @@
 
 All notable changes to **Seclusa Calendar**.
 
+## 0.3.22 — 2026-12-23
+
+### Fixed
+- With a large system font size, the day number on the date card shrinks to fit and the status line wraps, so "Nothing on, time to relax" is no longer cut off.
+
+### Added
+- Optional offline Android APK wrapper in `android/` (no internet permission).
+
 ## 0.3.21 — 2026-12-17
 
 ### Added
