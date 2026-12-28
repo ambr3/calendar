@@ -2,6 +2,11 @@
 
 All notable changes to **Seclusa Calendar**.
 
+## 0.3.23 — 2026-12-28
+
+### Fixed
+- The start-up screen and browser icon now show the same clear **31** as the home-screen app icon.
+
 ## 0.3.22 — 2026-12-23
 
 ### Fixed
