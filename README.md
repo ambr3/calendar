@@ -1,46 +1,64 @@
-# Seclusa Calendar
+<h1><img src="docs/app-icon.svg" alt="" width="40" height="40" align="absmiddle"> Seclusa Calendar</h1>
 
-A private calendar for your phone or computer.
+A private calendar with no accounts, no ads and no tracking.
 
-- Month, week, year, and list views.
-- Add events with a time, colour, note, repeat, and optional reminder.
-- Keep track of holidays, countdowns, and birthdays.
-- Save or share a backup (with optional password protection) or export as a calendar file.
-- Works offline once loaded and can be added to your home screen. No accounts, no adverts, and everything stays on your device.
-- Open: https://ambr3.github.io/calendar/
+See your plans in month, week, year and list views. Add events with a time, colour, note, repeat and optional reminder, and keep track of holidays, countdowns and birthdays. Everything stays on your device, and you can save a backup or export a calendar file.
 
-## Android APK (optional)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/devices.jpg">
+  <img src="docs/devices-light.jpg" alt="Seclusa Calendar on a tablet, laptop and phone">
+</picture>
 
-**The web app (PWA) is the recommended, most-checked version** — it updates itself and supports reminders.
+## Install and use
 
-An optional offline Android APK (built from `android/`) is available on [GitHub Releases](https://github.com/ambr3/calendar/releases) or via the F-Droid repo (`https://ambr3.github.io/fdroid/repo`) if you want your events kept separate from browser site-data clears:
+<img src="docs/pwa-logo.svg" alt="PWA logo" width="96" align="absmiddle">&nbsp; Open [Seclusa Calendar](https://ambr3.github.io/calendar/) in your browser.
 
-- Built with AI help; the PWA is still the main version.
-- No `INTERNET` permission — Android blocks all network access.
-- Does **not** auto-update on its own (update via F-Droid or install new GitHub Releases manually), and reminders do not work in this version.
-- Uninstalling the APK or clearing its Android app storage still deletes your events, so keep backups.
+- **Android:** tap the browser menu, then Install app or Add to Home screen.
+- **iPhone:** open it in Safari, tap Share, then Add to Home Screen.
+- **Computer:** click the install icon in the address bar.
 
-### Automated scan results (MobSF)
+Tap a day to add an event, and use the tabs at the top to switch views. Open the menu for search, countdowns and settings, where you will also find backups.
 
-Scanned the release APK (`0.3.22`, 23 Dec 2026) with [MobSF](https://github.com/MobSF/Mobile-Security-Framework-MobSF) v4.7.2, a free automated scanner. This is a machine check, not an independent security audit.
+### Android app (APK)
 
-| Check | Result |
-|---|---|
-| Security score | 100 / 100 |
-| High / Medium / Info / Secure | 0 / 0 / 0 / 1 |
-| Trackers | 0 |
-| Internet permission | None |
+<a href="https://ambr3.github.io/fdroid/"><img src="docs/fdroid.svg" alt="Available on F-Droid" height="48"></a>&nbsp;
+<a href="https://ambr3.github.io/site/install/#obtainx"><img src="docs/obtainx.svg" alt="Add to ObtainX" height="48"></a>
+
+- **F-Droid:** tap the F-Droid badge, then Add to F-Droid. You can also add `https://ambr3.github.io/fdroid/repo` in F-Droid under Settings, Repositories. Then search for Seclusa Calendar and install it.
+- **ObtainX:** tap the ObtainX badge and follow the steps there. You can also open ObtainX, choose Add App and paste `https://github.com/ambr3/calendar`.
+- **APK file:** download it from [Releases](https://github.com/ambr3/calendar/releases).
+
+The web app is the recommended version. The APK is optional and has no internet permission. It does not update itself and reminders do not work in it. Uninstalling the APK or clearing its storage deletes your events, so keep backups.
+
+The `0.3.23` APK scored 100/100 in a [MobSF](https://github.com/MobSF/Mobile-Security-Framework-MobSF) v4.7.2 scan on 28 Dec 2026, with no trackers. This is an automated check, not an independent security audit.
+
+## How I make my apps
+
+I'm an app designer and creator. I can code web apps (PWAs) okay, but I'm not great at it, so AI is a really useful tool for me. I design the apps, use AI to help write the code and review it as well as I can.
+
+The Android apps (APKs) and Linux apps (AppImages) are fully made by AI, and I can't review that code. That's why I recommend the web apps. None of my apps has had an independent security audit, so please don't rely on them for anything that needs strong security.
+
+Read more about me and how I work on the [About me](https://ambr3.github.io/site/about/#about-me) page.
+
+## Suggestions
+
+Ideas, bug reports and fixes are welcome. Please open an [issue](https://github.com/ambr3/calendar/issues) or a pull request.
 
 ## Licence
 
-GPL-3.0. See [LICENSE](LICENSE) and [LICENSE-GPL-3.0](LICENSE-GPL-3.0).
+[GPL-3.0](LICENSE) ([full text](LICENSE-GPL-3.0)). DM Sans and Sora fonts are included under the SIL Open Font License 1.1 (notices in `assets/fonts/`). [PWA logo](https://webmaxru.github.io/progressive-web-apps-logo/) by Diego González-Zúñiga (CC0). [F-Droid](https://gitlab.com/fdroid/artwork) badge by the F-Droid project (CC BY-SA 3.0). [ObtainX](https://github.com/bikram-agarwal/ObtainX) logo by the ObtainX project (GPL-3.0).
 
-DM Sans and Sora fonts are included under the SIL Open Font License 1.1 (notices are in `assets/fonts/`).
+---
 
-## Disclaimer
+<p align="center">
+  <a href="https://ambr3.github.io/site/">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="docs/seclusa-logo-dark.svg">
+      <img src="docs/seclusa-logo-light.svg" alt="Seclusa" width="72">
+    </picture>
+  </a>
+</p>
 
-These projects are built by a hobbyist with AI coding tools, mainly Cursor. I review the code as well as I can, but I'm not a professional software developer, and the code has not been independently security audited.
+<p align="center"><a href="https://ambr3.github.io/site/">More Seclusa apps</a></p>
 
-I've kept these apps static, with no server-side code, to limit the risk. Even so, use them at your own risk. I'd avoid relying on them for anything that handles sensitive data or needs strong security.
-
-The code is open source, so anyone is welcome to read, improve, or fix it. If you spot a security issue or a bug, please open an issue or a pull request.
+<p align="center">Made with ❤️ 🇬🇧</p>
